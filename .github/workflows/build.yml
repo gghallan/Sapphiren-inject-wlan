@@ -43,59 +43,42 @@ jobs:
           p = "kernel/include/net/cfg80211.h"
           s = open(p).read()
 
-          rx_rep = """struct cfg80211_rx_info {
-\tint freq;
-\tint sig_dbm;
-\tbool have_link_id;
-\tu8 link_id;
-\tconst u8 *buf;
-\tsize_t len;
-\tu32 flags;
-\tu64 rx_tstamp;
-\tu64 ack_tstamp;
-};
+          rx_rep = (
+              "struct cfg80211_rx_info {\n"
+              "    int freq;\n"
+              "    int sig_dbm;\n"
+              "    bool have_link_id;\n"
+              "    u8 link_id;\n"
+              "    const u8 *buf;\n"
+              "    size_t len;\n"
+              "    u32 flags;\n"
+              "    u64 rx_tstamp;\n"
+              "    u64 ack_tstamp;\n"
+              "};\n"
+              "bool cfg80211_rx_mgmt_ext(struct wireless_dev *wdev, struct cfg80211_rx_info *info);\n"
+              "static inline bool cfg80211_rx_mgmt_khz(struct wireless_dev *wdev, int freq, int sig_dbm, const u8 *buf, size_t len, u32 flags)\n"
+              "{\n"
+              "    struct cfg80211_rx_info info = { .freq = freq, .sig_dbm = sig_dbm, .buf = buf, .len = len, .flags = flags };\n"
+              "    return cfg80211_rx_mgmt_ext(wdev, &info);\n"
+              "}"
+          )
 
-bool cfg80211_rx_mgmt_ext(struct wireless_dev *wdev,
-\t\t\t  struct cfg80211_rx_info *info);
-
-static inline bool cfg80211_rx_mgmt_khz(struct wireless_dev *wdev, int freq,
-\t\t\t\t\t int sig_dbm, const u8 *buf, size_t len,
-\t\t\t\t\t u32 flags)
-{
-\tstruct cfg80211_rx_info info = {
-\t\t.freq = freq,
-\t\t.sig_dbm = sig_dbm,
-\t\t.buf = buf,
-\t\t.len = len,
-\t\t.flags = flags,
-\t};
-\treturn cfg80211_rx_mgmt_ext(wdev, &info);
-}"""
-
-          tx_rep = """struct cfg80211_tx_status {
-\tu64 cookie;
-\tu64 tx_tstamp;
-\tu64 ack_tstamp;
-\tconst u8 *buf;
-\tsize_t len;
-\tbool ack;
-};
-
-void cfg80211_mgmt_tx_status_ext(struct wireless_dev *wdev,
-\t\t\t\t struct cfg80211_tx_status *status, gfp_t gfp);
-
-static inline void cfg80211_mgmt_tx_status(struct wireless_dev *wdev, u64 cookie,
-\t\t\t\t\t   const u8 *buf, size_t len, bool ack,
-\t\t\t\t\t   gfp_t gfp)
-{
-\tstruct cfg80211_tx_status status = {
-\t\t.cookie = cookie,
-\t\t.buf = buf,
-\t\t.len = len,
-\t\t.ack = ack,
-\t};
-\tcfg80211_mgmt_tx_status_ext(wdev, &status, gfp);
-}"""
+          tx_rep = (
+              "struct cfg80211_tx_status {\n"
+              "    u64 cookie;\n"
+              "    u64 tx_tstamp;\n"
+              "    u64 ack_tstamp;\n"
+              "    const u8 *buf;\n"
+              "    size_t len;\n"
+              "    bool ack;\n"
+              "};\n"
+              "void cfg80211_mgmt_tx_status_ext(struct wireless_dev *wdev, struct cfg80211_tx_status *status, gfp_t gfp);\n"
+              "static inline void cfg80211_mgmt_tx_status(struct wireless_dev *wdev, u64 cookie, const u8 *buf, size_t len, bool ack, gfp_t gfp)\n"
+              "{\n"
+              "    struct cfg80211_tx_status status = { .cookie = cookie, .buf = buf, .len = len, .ack = ack };\n"
+              "    cfg80211_mgmt_tx_status_ext(wdev, &status, gfp);\n"
+              "}"
+          )
 
           s, n1 = re.subn(r"bool\s+cfg80211_rx_mgmt_khz\([^;]+;", rx_rep, s, count=1)
           s, n2 = re.subn(r"void\s+cfg80211_mgmt_tx_status\([^;]+;", tx_rep, s, count=1)
