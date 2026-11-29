@@ -71,12 +71,12 @@ jobs:
             -exec sed -i 's/-Werror\(=[a-zA-Z0-9_-]*\)\?//g' {} +
           sed -i 's/-Werror=strict-prototypes//g' "${{ env.KDIR }}/Makefile"
 
-      - name: 6. Prepare kernel tree (vermagic 5.15.41 + device_symvers)
+      - name: 6. Prepare kernel tree (vermagic 5.15.94 + device_symvers)
         run: |
           KDIR="${{ env.KDIR }}"
           cp device_defconfig "$KDIR/.config"
 
-          sed -i 's/^SUBLEVEL =.*/SUBLEVEL = 41/' "$KDIR/Makefile"
+          sed -i 's/^SUBLEVEL =.*/SUBLEVEL = 94/' "$KDIR/Makefile"
           sed -i 's/^EXTRAVERSION =.*/EXTRAVERSION =/' "$KDIR/Makefile"
           touch "$KDIR/.scmversion"
 
