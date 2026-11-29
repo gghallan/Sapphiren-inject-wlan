@@ -85,6 +85,7 @@ jobs:
             --disable CONFIG_LOCALVERSION_AUTO \
             --enable CONFIG_MODVERSIONS --enable CONFIG_DEBUG_INFO_BTF --enable CONFIG_DEBUG_INFO_BTF_MODULES \
             --enable CONFIG_NL80211_TESTMODE \
+            --disable CONFIG_TRIM_UNUSED_KSYMS \
             --disable CONFIG_MODULE_SIG_ALL \
             --disable CONFIG_MODULE_SIG_FORCE
 
