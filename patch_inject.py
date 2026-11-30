@@ -71,6 +71,7 @@ if os.path.exists(wma_file):
 #include <linux/spinlock.h>
 #include <linux/jiffies.h>
 #include <linux/nl80211.h>
+#include <linux/delay.h>
 #include "wmi_unified_api.h"
 
 #define MON_INJ_DESC_MAGIC 0xE000U
@@ -84,6 +85,7 @@ static bool wma_mon_inject_vdev_ready;
 static uint32_t wma_mon_inject_last_freq;
 static uint32_t wma_mon_inject_last_cfreq1;
 static int wma_mon_inject_last_width = -1;
+static int wma_mon_tx_power = 20;
 static int wma_mon_inject_log_cnt;
 static int wma_mon_inject_err_cnt;
 static uint32_t wma_mon_desc_cursor;
@@ -94,10 +96,34 @@ static unsigned long wma_mon_nbuf_ts[MON_INJ_DESC_SLOTS];
 static bool wma_mon_in_send[MON_INJ_DESC_SLOTS];
 static bool wma_mon_compl_pending[MON_INJ_DESC_SLOTS];
 
+void wma_mon_inject_reset(void);
+
+int wma_mon_inject_get_txpower(void)
+{{
+    return wma_mon_tx_power;
+}}
+
+void wma_mon_inject_set_txpower(int dbm)
+{{
+    if (dbm < 1)
+        dbm = 1;
+    if (dbm > 23)
+        dbm = 23;
+    if (wma_mon_tx_power != dbm) {{
+        wma_mon_tx_power = dbm;
+        wma_mon_inject_last_freq = 0;
+    }}
+}}
+
 void wma_mon_inject_set_mac(const uint8_t *mac)
 {{
-    if (mac)
+    if (!mac)
+        return;
+    if (memcmp(wma_mon_inject_mac, mac, 6) != 0) {{
         qdf_mem_copy(wma_mon_inject_mac, mac, 6);
+        if (wma_mon_inject_vdev_ready)
+            wma_mon_inject_reset();
+    }}
 }}
 
 bool wma_mon_inject_handle_compl(tp_wma_handle wma, uint32_t desc_id)
@@ -136,10 +162,20 @@ void wma_mon_inject_reset(void)
     qdf_nbuf_t leftover[MON_INJ_DESC_SLOTS];
     uint32_t i;
 
+    if (wma_mon_inject_vdev_ready && wma && wma->wmi_handle) {{
+        pr_info("MON_INJ: teardown hidden STA vdev_id=%u\\n", wma_mon_inject_vdev_id);
+        wmi_unified_vdev_stop_send(wma->wmi_handle, wma_mon_inject_vdev_id);
+        msleep(10);
+        wmi_unified_peer_delete_send(wma->wmi_handle, wma_mon_inject_mac, wma_mon_inject_vdev_id);
+        msleep(10);
+        wmi_unified_vdev_delete_send(wma->wmi_handle, wma_mon_inject_vdev_id);
+        msleep(10);
+    }}
+
     wma_mon_inject_vdev_ready = false;
     wma_mon_frames_since_refresh = 0;
     wma_mon_inject_last_width = -1;
-    qdf_mdelay(20);
+    msleep(20);
 
     spin_lock_irqsave(&wma_mon_nbuf_lock, flags);
     for (i = 0; i < MON_INJ_DESC_SLOTS; i++) {{
@@ -163,7 +199,7 @@ static uint32_t wma_mon_pick_phy_mode(uint32_t freq, uint32_t cfreq1, int width)
 {{
     if (freq < 5000) {{
         if (width == NL80211_CHAN_WIDTH_40)
-            return (cfreq1 > freq) ? WMI_HOST_MODE_11NG_HT40 : WMI_HOST_MODE_11NG_HT40;
+            return WMI_HOST_MODE_11NG_HT40;
         if (width == NL80211_CHAN_WIDTH_20)
             return WMI_HOST_MODE_11NG_HT20;
         return WMI_HOST_MODE_11G;
@@ -171,7 +207,7 @@ static uint32_t wma_mon_pick_phy_mode(uint32_t freq, uint32_t cfreq1, int width)
     if (width == NL80211_CHAN_WIDTH_80)
         return WMI_HOST_MODE_11AC_VHT80;
     if (width == NL80211_CHAN_WIDTH_40)
-        return (cfreq1 > freq) ? WMI_HOST_MODE_11NA_HT40 : WMI_HOST_MODE_11NA_HT40;
+        return WMI_HOST_MODE_11NA_HT40;
     if (width == NL80211_CHAN_WIDTH_20)
         return WMI_HOST_MODE_11NA_HT20;
     return WMI_HOST_MODE_11A;
@@ -223,13 +259,13 @@ static QDF_STATUS wma_create_mon_inject_vdev(tp_wma_handle wma, uint32_t freq, u
         if (QDF_IS_STATUS_ERROR(status))
             pr_warn("MON_INJ: self-peer create failed: %d\\n", status);
 
-        qdf_mdelay(15);
+        msleep(15);
     }} else {{
         pr_info("MON_INJ: refresh/ch %u -> %u (cf1=%u w=%d) on vdev_id=%u\\n",
             wma_mon_inject_last_freq, freq, cfreq1, width, vdev_id);
-        qdf_mdelay(15);
+        msleep(15);
         wmi_unified_vdev_stop_send(wma->wmi_handle, vdev_id);
-        qdf_mdelay(10);
+        msleep(10);
     }}
 
     qdf_mem_zero(&start_params, sizeof(start_params));
@@ -237,20 +273,20 @@ static QDF_STATUS wma_create_mon_inject_vdev(tp_wma_handle wma, uint32_t freq, u
     start_params.channel.mhz = freq;
     start_params.channel.{cf1_field} = cfreq1;
     start_params.channel.phy_mode = wma_mon_pick_phy_mode(freq, cfreq1, width);
-    start_params.channel.maxregpower = 20;
-    start_params.channel.maxpower = 20;
+    start_params.channel.maxregpower = wma_mon_tx_power;
+    start_params.channel.maxpower = wma_mon_tx_power;
     start_params.channel.minpower = 0;
     start_params.beacon_interval = 100;
     start_params.dtim_period = 1;
 
-    pr_info("MON_INJ: starting hidden STA vdev_id=%u freq=%u cf1=%u phy=%u\\n",
-        vdev_id, freq, cfreq1, start_params.channel.phy_mode);
+    pr_info("MON_INJ: starting hidden STA vdev_id=%u freq=%u cf1=%u phy=%u pwr=%d\\n",
+        vdev_id, freq, cfreq1, start_params.channel.phy_mode, wma_mon_tx_power);
     status = wmi_unified_vdev_start_send(wma->wmi_handle, &start_params);
     if (QDF_IS_STATUS_ERROR(status)) {{
         pr_err("MON_INJ: vdev_start failed: %d\\n", status);
         return status;
     }}
-    qdf_mdelay(20);
+    msleep(20);
 
     wma_mon_inject_vdev_ready = true;
     wma_mon_inject_last_freq = freq;
@@ -513,6 +549,8 @@ static int hdd_mon_set_mac_hook(struct net_device *dev, void *addr)
         return 0;
 }
 
+static void hdd_mon_tx_worker(struct work_struct *work);
+
 static int hdd_mon_open_hook(struct net_device *dev)
 {
         int rc = hdd_mon_open(dev);
@@ -522,6 +560,11 @@ static int hdd_mon_open_hook(struct net_device *dev)
 
         pr_info("MON_INJ: hdd_mon_open_hook rc=%d\n", rc);
         if (rc == 0) {
+                if (!mon_tx_inited) {
+                        skb_queue_head_init(&mon_tx_q);
+                        INIT_WORK(&mon_tx_work, hdd_mon_tx_worker);
+                        mon_tx_inited = true;
+                }
                 if (hdd_ctx)
                         hdd_psoc_idle_timer_stop(hdd_ctx);
                 if (wdev && wdev->wiphy)
@@ -555,9 +598,8 @@ static netdev_tx_t hdd_mon_inject_xmit(struct sk_buff *skb, struct net_device *d
         u16 rtap_len;
 
         if (!mon_tx_inited) {
-                skb_queue_head_init(&mon_tx_q);
-                INIT_WORK(&mon_tx_work, hdd_mon_tx_worker);
-                mon_tx_inited = true;
+                dev_kfree_skb_any(skb);
+                return NETDEV_TX_OK;
         }
 
         if (skb->len < sizeof(*rtap)) {
@@ -675,6 +717,49 @@ static int hdd_mon_change_iface_hook(struct wiphy *wiphy,
             print(f"[OK] Перехвачен .change_virtual_intf ({orig_ci} -> hdd_mon_change_iface_hook)")
         else:
             print("[WARN] .change_virtual_intf не найден в wlan_hdd_cfg80211.c")
+
+    if "hdd_mon_get_txpower_hook" not in cfg_txt:
+        m_gtp = re.search(r'(\.get_tx_power\s*=\s*)(\w+)', cfg_txt)
+        m_stp = re.search(r'(\.set_tx_power\s*=\s*)(\w+)', cfg_txt)
+        m_ops3 = re.search(r'(?:static\s+)?(?:const\s+)?struct\s+cfg80211_ops\s+(\w+)\s*=', cfg_txt)
+        if m_gtp and m_ops3:
+            orig_gtp = m_gtp.group(2)
+            gtp_hook = f"""
+extern int wma_mon_inject_get_txpower(void);
+static int hdd_mon_get_txpower_hook(struct wiphy *wiphy, struct wireless_dev *wdev, int *dbm)
+{{
+    if (wdev && wdev->iftype == NL80211_IFTYPE_MONITOR && dbm) {{
+        *dbm = wma_mon_inject_get_txpower();
+        return 0;
+    }}
+    return {orig_gtp}(wiphy, wdev, dbm);
+}}
+"""
+            cfg_txt = cfg_txt[:m_ops3.start()] + gtp_hook + "\n" + cfg_txt[m_ops3.start():]
+            cfg_txt = re.sub(r'(\.get_tx_power\s*=\s*)' + re.escape(orig_gtp),
+                             r'\1hdd_mon_get_txpower_hook', cfg_txt, count=1)
+            print(f"[OK] Hooked .get_tx_power ({orig_gtp} -> hdd_mon_get_txpower_hook)")
+        if m_stp and m_ops3:
+            m_ops4 = re.search(r'(?:static\s+)?(?:const\s+)?struct\s+cfg80211_ops\s+(\w+)\s*=', cfg_txt)
+            orig_stp = m_stp.group(2)
+            stp_hook = f"""
+extern void wma_mon_inject_set_txpower(int dbm);
+static int hdd_mon_set_txpower_hook(struct wiphy *wiphy, struct wireless_dev *wdev,
+                                    enum nl80211_tx_power_setting type, int mbm)
+{{
+    if (wdev && wdev->iftype == NL80211_IFTYPE_MONITOR) {{
+        int dbm = (type == NL80211_TX_POWER_AUTOMATIC) ? 20 : (mbm / 100);
+        wma_mon_inject_set_txpower(dbm);
+        pr_info("MON_INJ: set_txpower type=%d mbm=%d -> %d dBm\\n", type, mbm, wma_mon_inject_get_txpower());
+        return 0;
+    }}
+    return {orig_stp}(wiphy, wdev, type, mbm);
+}}
+"""
+            cfg_txt = cfg_txt[:m_ops4.start()] + stp_hook + "\n" + cfg_txt[m_ops4.start():]
+            cfg_txt = re.sub(r'(\.set_tx_power\s*=\s*)' + re.escape(orig_stp),
+                             r'\1hdd_mon_set_txpower_hook', cfg_txt, count=1)
+            print(f"[OK] Hooked .set_tx_power ({orig_stp} -> hdd_mon_set_txpower_hook)")
     open(cfg_file, "w").write(cfg_txt)
 
 hdd_main_f = os.path.join(root, "core/hdd/src/wlan_hdd_main.c")

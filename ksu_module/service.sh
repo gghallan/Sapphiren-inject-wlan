@@ -1,6 +1,6 @@
 #!/system/bin/sh
 MODDIR=${0%/*}
-LOG=/data/local/tmp/tapas_ksu.log
+LOG=/data/local/tmp/sapphiren_ksu.log
 KO="$MODDIR/vendor_dlkm/lib/modules/qca_cld3_wlan.ko"
 [ -f "$KO" ] || KO="$MODDIR/qca_cld3_wlan.ko"
 [ -f "$KO" ] || { echo "KO not found in $MODDIR" > "$LOG"; exit 0; }
@@ -25,6 +25,12 @@ done
 insmod "$KO"
 RC=$?
 echo "$(date): KO=$KO rmmod_tries=$r insmod_rc=$RC" > "$LOG"
+
+if [ $RC -ne 0 ]; then
+    echo "$(date): patched insmod failed, falling back to stock" >> "$LOG"
+    umount /vendor_dlkm/lib/modules/qca_cld3_wlan.ko 2>/dev/null
+    insmod /vendor_dlkm/lib/modules/qca_cld3_wlan.ko 2>/dev/null
+fi
 
 sleep 2
 svc wifi enable

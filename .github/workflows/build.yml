@@ -1,4 +1,4 @@
-name: Build patched qca_cld3_wlan.ko (tapas)
+name: Build patched qca_cld3_wlan.ko (sapphiren)
 
 on:
   push:
@@ -171,7 +171,7 @@ jobs:
             aarch64-linux-gnu-readelf -s /tmp/chk_netdev/chk_netdev.ko | awk '/chk_off/{printf "0x%x\n", $3; exit}'
           }
           OFF="$(get_off)"
-          echo "offsetof(net_device, ieee80211_ptr) = $OFF (expected 0x5d8)"
+          echo "offsetof(net_device, ieee80211_ptr) = $OFF (expected 0x2f8)"
           if [ "$OFF" = "0x5e0" ]; then
             echo "Shifted by +8 bytes! Disabling CONFIG_TIPC..."
             "$KDIR/scripts/config" --file "$KDIR/.config" --disable CONFIG_TIPC
@@ -302,12 +302,12 @@ jobs:
         run: |
           mkdir -p ksu_module/vendor_dlkm/lib/modules
           cp qca_cld3_wlan.ko ksu_module/vendor_dlkm/lib/modules/qca_cld3_wlan.ko
-          (cd ksu_module && zip -r ../tapas_wlan_inject_ksu.zip .)
+          (cd ksu_module && zip -r ../sapphiren_wlan_inject_ksu.zip .)
 
       - name: 9. Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: tapas-qca_cld3_wlan
+          name: sapphiren-qca_cld3_wlan
           path: |
             qca_cld3_wlan.ko
-            tapas_wlan_inject_ksu.zip
+            sapphiren_wlan_inject_ksu.zip
